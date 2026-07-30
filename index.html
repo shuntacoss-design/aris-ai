@@ -391,7 +391,7 @@ const FIREBASE_CONFIG = {
 const DEFAULT_CITY = "豊橋";
 
 // 4) アシスタントがあなたを呼ぶ呼び方
-const USER_NAME = "マスター";
+const USER_NAME = "しゅんたさま";
 
 /* ==================================================================
    ▲▲▲ 設定はここまで ▲▲▲
@@ -608,7 +608,11 @@ async function callGemini(){
     body: JSON.stringify({
       system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents,
-      generationConfig: { temperature: 0.8, maxOutputTokens: 300 }
+      generationConfig: {
+        temperature: 0.8,
+        maxOutputTokens: 800,
+        thinkingConfig: { thinkingLevel: "low" }
+      }
     })
   });
   if(!res.ok){
