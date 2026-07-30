@@ -198,6 +198,27 @@
     background:rgba(92,230,166,0.12);
   }
 
+  /* ---------- Voice selector ---------- */
+  .voice-row{
+    margin-top:16px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.7rem;
+    color:var(--text-mid);
+  }
+  .voice-row select{
+    background:var(--panel);
+    border:1px solid var(--panel-line);
+    color:var(--text-hi);
+    font-family:'Noto Sans JP', sans-serif;
+    font-size:0.75rem;
+    padding:5px 8px;
+    border-radius:2px;
+    max-width:220px;
+  }
+
   /* ---------- Weather chip ---------- */
   .weather-chip{
     margin-top:16px;
@@ -352,6 +373,11 @@
     <div class="status-label" id="status-label">待機中</div>
     <button class="mic-btn" id="mic-btn">🎙 話しかける</button>
 
+    <div class="voice-row">
+      <label for="voice-select">声:</label>
+      <select id="voice-select"></select>
+    </div>
+
     <div class="weather-chip" id="weather-chip">
       天気情報を取得中…
     </div>
@@ -391,7 +417,13 @@ const FIREBASE_CONFIG = {
 const DEFAULT_CITY = "豊橋";
 
 // 4) アシスタントがあなたを呼ぶ呼び方
-const USER_NAME = "しゅんたさん";
+const USER_NAME = "マスター";
+
+// 5) 読み間違えやすい単語の発音辞書 (画面表示はそのまま、読み上げの時だけこの読みに変換する)
+const PRONUNCIATION_DICT = {
+  'A.R.I.S.': 'アリス',
+  'ARIS': 'アリス'
+};
 
 /* ==================================================================
    ▲▲▲ 設定はここまで ▲▲▲
@@ -419,6 +451,7 @@ const el = {
   authDot: document.getElementById('auth-dot'),
   weatherChip: document.getElementById('weather-chip'),
   warnBanner: document.getElementById('warn-banner'),
+  voiceSelect: document.getElementById('voice-select'),
 };
 
 function showWarning(msg){
@@ -555,16 +588,48 @@ el.sendBtn.onclick = () => {
 el.textInput.addEventListener('keydown', e => { if(e.key === 'Enter') el.sendBtn.click(); });
 
 /* ---------------- 音声合成 ---------------- */
+let japaneseVoices = [];
+
+function populateVoices(){
+  const voices = window.speechSynthesis.getVoices();
+  japaneseVoices = voices.filter(v => v.lang === 'ja-JP' || v.lang.startsWith('ja'));
+  if(japaneseVoices.length === 0) return;
+
+  const saved = localStorage.getItem('aris_voice_name');
+  el.voiceSelect.innerHTML = '';
+  japaneseVoices.forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v.name;
+    opt.textContent = v.name + (v.localService ? ' (端末内)' : ' (オンライン)');
+    if(v.name === saved) opt.selected = true;
+    el.voiceSelect.appendChild(opt);
+  });
+}
+
+el.voiceSelect.addEventListener('change', () => {
+  localStorage.setItem('aris_voice_name', el.voiceSelect.value);
+});
+
+function applyPronunciation(text){
+  let result = text;
+  for(const [word, reading] of Object.entries(PRONUNCIATION_DICT)){
+    result = result.split(word).join(reading);
+  }
+  return result;
+}
+
 function speak(text){
   if(!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
+  const utter = new SpeechSynthesisUtterance(applyPronunciation(text));
   utter.lang = 'ja-JP';
   utter.rate = 1.02;
   utter.pitch = 0.95;
-  const voices = window.speechSynthesis.getVoices();
-  const jaVoice = voices.find(v => v.lang === 'ja-JP');
-  if(jaVoice) utter.voice = jaVoice;
+
+  const selectedName = el.voiceSelect.value || localStorage.getItem('aris_voice_name');
+  const chosen = japaneseVoices.find(v => v.name === selectedName) || japaneseVoices[0];
+  if(chosen) utter.voice = chosen;
+
   utter.onstart = () => setState('speaking');
   utter.onend = () => setState('idle');
   window.speechSynthesis.speak(utter);
@@ -720,7 +785,8 @@ window.addEventListener('load', () => {
   initRecognition();
   updateWeatherChip();
   if('speechSynthesis' in window){
-    window.speechSynthesis.onvoiceschanged = () => {};
+    populateVoices();
+    window.speechSynthesis.onvoiceschanged = populateVoices;
   }
 });
 </script>
