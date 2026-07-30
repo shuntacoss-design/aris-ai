@@ -391,7 +391,7 @@ const FIREBASE_CONFIG = {
 const DEFAULT_CITY = "豊橋";
 
 // 4) アシスタントがあなたを呼ぶ呼び方
-const USER_NAME = "しゅんたさま";
+const USER_NAME = "マスター";
 
 /* ==================================================================
    ▲▲▲ 設定はここまで ▲▲▲
@@ -637,12 +637,37 @@ function extractCity(text){
   return m ? m[1] : null;
 }
 
+// 主要都市の漢字→ローマ字対応表(Open-Meteoの地名検索が漢字だと
+// ヒットしないことがあるため、見つからない場合のフォールバックに使う)
+const CITY_ROMAJI = {
+  '豊橋':'Toyohashi', '東京':'Tokyo', '大阪':'Osaka', '名古屋':'Nagoya',
+  '横浜':'Yokohama', '札幌':'Sapporo', '福岡':'Fukuoka', '仙台':'Sendai',
+  '京都':'Kyoto', '神戸':'Kobe', '広島':'Hiroshima', '静岡':'Shizuoka',
+  '長野':'Nagano', '豊田':'Toyota', '岡崎':'Okazaki'
+};
+
 async function geocodeCity(city){
-  const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ja&format=json`);
-  const data = await res.json();
-  if(!data.results || data.results.length === 0) return null;
-  const r = data.results[0];
-  return { lat: r.latitude, lon: r.longitude, name: r.name };
+  async function search(q){
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=ja&format=json`);
+    if(!res.ok) throw new Error('地名検索APIエラー: ' + res.status);
+    return res.json();
+  }
+  try{
+    let data = await search(city);
+    if(!data.results || data.results.length === 0){
+      // 漢字での検索がヒットしない場合、ローマ字でリトライ
+      const romaji = CITY_ROMAJI[city];
+      if(romaji){
+        data = await search(romaji);
+      }
+    }
+    if(!data.results || data.results.length === 0) return null;
+    const r = data.results[0];
+    return { lat: r.latitude, lon: r.longitude, name: r.name };
+  } catch(err){
+    console.error('geocodeCityエラー:', err);
+    throw err;
+  }
 }
 
 async function fetchWeather(lat, lon){
@@ -675,6 +700,7 @@ async function updateWeatherChip(){
     const desc = WEATHER_CODE_JA[w.current.weather_code] || '不明';
     el.weatherChip.innerHTML = `<b>${geo.name}</b> ${desc} / ${Math.round(w.current.temperature_2m)}℃`;
   } catch(err){
+    console.error('天気チップの取得エラー:', err);
     el.weatherChip.textContent = '天気情報を取得できませんでした';
   }
 }
