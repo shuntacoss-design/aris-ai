@@ -391,7 +391,7 @@ const FIREBASE_CONFIG = {
 const DEFAULT_CITY = "豊橋";
 
 // 4) アシスタントがあなたを呼ぶ呼び方
-const USER_NAME = "しゅんたさま";
+const USER_NAME = "しゅんたさん";
 
 /* ==================================================================
    ▲▲▲ 設定はここまで ▲▲▲
@@ -525,11 +525,16 @@ function initRecognition(){
   recognition.interimResults = false;
   recognition.continuous = false;
 
-  recognition.onstart = () => { isListening = true; setState('listening'); el.micBtn.classList.add('active'); el.micBtn.textContent = '🎙 聞いています…'; };
-  recognition.onend = () => { isListening = false; el.micBtn.classList.remove('active'); el.micBtn.textContent = '🎙 話しかける'; if(el.status.textContent === '聞き取り中…') setState('idle'); };
-  recognition.onerror = (e) => { console.error(e); setState('idle'); el.micBtn.classList.remove('active'); el.micBtn.textContent = '🎙 話しかける'; };
+  recognition.onstart = () => { console.log('[音声認識] 開始'); isListening = true; setState('listening'); el.micBtn.classList.add('active'); el.micBtn.textContent = '🎙 聞いています…'; };
+  recognition.onaudiostart = () => console.log('[音声認識] マイクの音声取得を開始');
+  recognition.onspeechstart = () => console.log('[音声認識] 発話を検出');
+  recognition.onspeechend = () => console.log('[音声認識] 発話の終了を検出');
+  recognition.onnomatch = () => { console.warn('[音声認識] 認識結果なし(nomatch)'); addMessage('system', '(聞き取れませんでした。もう一度お試しください)', false); };
+  recognition.onend = () => { console.log('[音声認識] 終了'); isListening = false; el.micBtn.classList.remove('active'); el.micBtn.textContent = '🎙 話しかける'; if(el.status.textContent === '聞き取り中…') setState('idle'); };
+  recognition.onerror = (e) => { console.error('[音声認識] エラー:', e.error); addMessage('system', `(音声認識エラー: ${e.error})`, false); setState('idle'); el.micBtn.classList.remove('active'); el.micBtn.textContent = '🎙 話しかける'; };
   recognition.onresult = (e) => {
     const text = e.results[0][0].transcript;
+    console.log('[音声認識] 結果:', text);
     handleUserInput(text);
   };
 }
