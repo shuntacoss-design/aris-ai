@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A.R.I.S. // 自作音声AIアシスタント</title>
+
+<!-- ============================================================
+     Firebase (会話履歴の同期用) — v10 compat SDK
+     ============================================================ -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+JP:wght@300;400;500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg-0: #060a10;
+    --bg-1: #0b121c;
+    --panel: #0f1826;
+    --panel-line: #1c2b3d;
+    --cyan: #4fd6e8;
+    --cyan-dim: #2a7a87;
+    --amber: #ffb454;
+    --text-hi: #e9f4f7;
+    --text-mid: #8fa4b3;
+    --text-low: #4c6274;
+    --danger: #ff6b6b;
+    --ok: #5ce6a6;
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+
+  body{
+    background:
+      radial-gradient(ellipse at 50% -10%, #10202c 0%, var(--bg-0) 55%),
+      var(--bg-0);
+    color:var(--text-hi);
+    font-family:'Noto Sans JP', sans-serif;
+    min-height:100vh;
+    overflow-x:hidden;
+  }
+
+  body::before{
+    content:"";
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(var(--panel-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--panel-line) 1px, transparent 1px);
+    background-size: 42px 42px;
+    opacity:0.12;
+    pointer-events:none;
+    z-index:0;
+  }
+
+  .frame{
+    position:relative;
+    z-index:1;
+    max-width:640px;
+    margin:0 auto;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    padding: 18px 16px 24px;
+  }
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:10px 4px 18px;
+    border-bottom:1px solid var(--panel-line);
+    margin-bottom:20px;
+  }
+  .brand{
+    font-family:'Orbitron', sans-serif;
+    font-weight:900;
+    font-size:1.1rem;
+    letter-spacing:0.12em;
+    color:var(--cyan);
+    text-shadow:0 0 14px rgba(79,214,232,0.35);
+  }
+  .brand small{
+    display:block;
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.6rem;
+    letter-spacing:0.15em;
+    color:var(--text-low);
+    font-weight:400;
+    margin-top:2px;
+  }
+  .authbox{
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.68rem;
+    text-align:right;
+    color:var(--text-mid);
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .dot{
+    width:7px; height:7px; border-radius:50%;
+    background:var(--text-low);
+    box-shadow:0 0 6px currentColor;
+  }
+  .dot.on{ background:var(--ok); color:var(--ok); }
+  #signin-btn{
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.68rem;
+    background:transparent;
+    border:1px solid var(--cyan-dim);
+    color:var(--cyan);
+    padding:6px 10px;
+    letter-spacing:0.05em;
+    cursor:pointer;
+    border-radius:2px;
+  }
+  #signin-btn:hover{ background:rgba(79,214,232,0.08); }
+
+  /* ---------- Core / signature element ---------- */
+  .core-wrap{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding: 10px 0 26px;
+  }
+  .core{
+    position:relative;
+    width:180px; height:180px;
+  }
+  .core svg{ width:100%; height:100%; overflow:visible; }
+  .ring{
+    fill:none;
+    stroke:var(--cyan-dim);
+    stroke-width:1;
+    opacity:0.55;
+  }
+  .ring.sweep{
+    stroke:var(--cyan);
+    stroke-width:1.6;
+    stroke-dasharray: 40 220;
+    transform-origin:50% 50%;
+    animation: spin 5s linear infinite;
+    filter: drop-shadow(0 0 4px var(--cyan));
+  }
+  .ring.sweep.rev{
+    animation-direction:reverse;
+    animation-duration:8s;
+    stroke:var(--cyan-dim);
+    stroke-dasharray: 14 60;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  .core-center{
+    fill: url(#coreGrad);
+    transition: filter 0.3s ease;
+  }
+  .core.listening .core-center{ filter: drop-shadow(0 0 20px var(--ok)); }
+  .core.thinking .core-center{ filter: drop-shadow(0 0 20px var(--amber)); }
+  .core.speaking .core-center{ filter: drop-shadow(0 0 20px var(--cyan)); }
+
+  .core.listening .ring.sweep{ animation-duration:1.6s; stroke:var(--ok); filter: drop-shadow(0 0 6px var(--ok)); }
+  .core.thinking .ring.sweep{ animation-duration:0.8s; stroke:var(--amber); filter: drop-shadow(0 0 6px var(--amber)); }
+  .core.speaking .ring.sweep{ animation-duration:2.4s; }
+
+  .status-label{
+    margin-top:14px;
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.72rem;
+    letter-spacing:0.2em;
+    color:var(--text-mid);
+    text-transform:uppercase;
+  }
+  .status-label.listening{ color:var(--ok); }
+  .status-label.thinking{ color:var(--amber); }
+  .status-label.speaking{ color:var(--cyan); }
+
+  .mic-btn{
+    margin-top:18px;
+    font-family:'Orbitron', sans-serif;
+    font-size:0.78rem;
+    letter-spacing:0.08em;
+    background:linear-gradient(180deg, rgba(79,214,232,0.14), rgba(79,214,232,0.03));
+    border:1px solid var(--cyan-dim);
+    color:var(--cyan);
+    padding:12px 30px;
+    border-radius:3px;
+    cursor:pointer;
+    transition: all 0.2s ease;
+  }
+  .mic-btn:hover{ background:rgba(79,214,232,0.18); box-shadow:0 0 18px rgba(79,214,232,0.25); }
+  .mic-btn:active{ transform:scale(0.97); }
+  .mic-btn.active{
+    color:var(--ok); border-color:var(--ok);
+    background:rgba(92,230,166,0.12);
+  }
+
+  /* ---------- Weather chip ---------- */
+  .weather-chip{
+    margin-top:16px;
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.72rem;
+    color:var(--text-mid);
+    border:1px solid var(--panel-line);
+    padding:8px 14px;
+    border-radius:2px;
+    display:flex;
+    gap:10px;
+    align-items:center;
+    background:rgba(255,255,255,0.015);
+  }
+  .weather-chip b{ color:var(--text-hi); font-weight:500; }
+
+  /* ---------- Transcript ---------- */
+  .log-panel{
+    flex:1;
+    border:1px solid var(--panel-line);
+    background:rgba(255,255,255,0.015);
+    border-radius:3px;
+    padding:16px;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    min-height:220px;
+    max-height:44vh;
+  }
+  .msg{
+    max-width:84%;
+    padding:9px 13px;
+    border-radius:3px;
+    font-size:0.88rem;
+    line-height:1.55;
+    animation: fadein 0.25s ease;
+  }
+  @keyframes fadein{ from{ opacity:0; transform:translateY(4px);} to{ opacity:1; transform:none; } }
+  .msg .role{
+    display:block;
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.6rem;
+    letter-spacing:0.14em;
+    margin-bottom:4px;
+    opacity:0.65;
+  }
+  .msg.user{
+    align-self:flex-end;
+    background:rgba(79,214,232,0.08);
+    border:1px solid rgba(79,214,232,0.25);
+  }
+  .msg.ai{
+    align-self:flex-start;
+    background:rgba(255,255,255,0.03);
+    border:1px solid var(--panel-line);
+  }
+  .msg.system{
+    align-self:center;
+    color:var(--text-low);
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.7rem;
+    background:none;
+    border:none;
+  }
+
+  /* ---------- Text input fallback ---------- */
+  .input-row{
+    margin-top:12px;
+    display:flex;
+    gap:8px;
+  }
+  .input-row input{
+    flex:1;
+    background:var(--panel);
+    border:1px solid var(--panel-line);
+    color:var(--text-hi);
+    padding:10px 12px;
+    font-family:'Noto Sans JP', sans-serif;
+    font-size:0.85rem;
+    border-radius:2px;
+    outline:none;
+  }
+  .input-row input:focus{ border-color:var(--cyan-dim); }
+  .input-row button{
+    background:transparent;
+    border:1px solid var(--cyan-dim);
+    color:var(--cyan);
+    padding:0 16px;
+    border-radius:2px;
+    cursor:pointer;
+    font-family:'Share Tech Mono', monospace;
+  }
+  .input-row button:hover{ background:rgba(79,214,232,0.1); }
+
+  .footnote{
+    text-align:center;
+    margin-top:14px;
+    font-family:'Share Tech Mono', monospace;
+    font-size:0.62rem;
+    color:var(--text-low);
+    letter-spacing:0.05em;
+  }
+
+  .warn-banner{
+    background:rgba(255,107,107,0.08);
+    border:1px solid rgba(255,107,107,0.4);
+    color:var(--danger);
+    font-size:0.72rem;
+    padding:8px 12px;
+    border-radius:2px;
+    margin-bottom:14px;
+    display:none;
+    font-family:'Share Tech Mono', monospace;
+  }
+
+  ::-webkit-scrollbar{ width:6px; }
+  ::-webkit-scrollbar-thumb{ background:var(--panel-line); border-radius:3px; }
+</style>
+</head>
+<body>
+
+<div class="frame">
+
+  <div class="topbar">
+    <div class="brand">A.R.I.S.<small>AUTONOMOUS RESPONSE &amp; INFORMATION SYSTEM</small></div>
+    <div class="authbox">
+      <span id="auth-status"><span class="dot" id="auth-dot"></span>未接続</span>
+      <button id="signin-btn">Googleで同期</button>
+    </div>
+  </div>
+
+  <div class="warn-banner" id="warn-banner"></div>
+
+  <div class="core-wrap">
+    <div class="core" id="core">
+      <svg viewBox="0 0 180 180">
+        <defs>
+          <radialGradient id="coreGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#0f2530"/>
+            <stop offset="70%" stop-color="#0b1a22"/>
+            <stop offset="100%" stop-color="#081319"/>
+          </radialGradient>
+        </defs>
+        <circle class="core-center" cx="90" cy="90" r="52"/>
+        <circle class="ring" cx="90" cy="90" r="62"/>
+        <circle class="ring sweep" cx="90" cy="90" r="62"/>
+        <circle class="ring" cx="90" cy="90" r="78"/>
+        <circle class="ring sweep rev" cx="90" cy="90" r="78"/>
+      </svg>
+    </div>
+    <div class="status-label" id="status-label">待機中</div>
+    <button class="mic-btn" id="mic-btn">🎙 話しかける</button>
+
+    <div class="weather-chip" id="weather-chip">
+      天気情報を取得中…
+    </div>
+  </div>
+
+  <div class="log-panel" id="log-panel">
+    <div class="msg system">— セッション開始 —</div>
+  </div>
+
+  <div class="input-row">
+    <input type="text" id="text-input" placeholder="テキストでも話しかけられます…">
+    <button id="send-btn">送信</button>
+  </div>
+
+  <div class="footnote">音声認識: Web Speech API ／ 会話: Gemini API ／ 天気: Open-Meteo ／ 同期: Firebase</div>
+</div>
+
+<script>
+/* ==================================================================
+   ▼▼▼ ここから設定 (自分の情報に書き換えてください) ▼▼▼
+   ================================================================== */
+
+// 1) Gemini APIキー ( https://aistudio.google.com/apikey で無料取得 )
+const GEMINI_API_KEY = "AQ.Ab8RN6JM2tr1xOOrMUqB2AxC_gHPzg8BWgTgzEYpKW9_CMwwgg";
+
+// 2) Firebaseの設定 ( Firebaseコンソール > プロジェクトの設定 > 全般 で取得できるオブジェクトをそのまま貼り付け )
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAYN0SMfuc7lijfoaSy4_BK-Ec2_J16_hY",
+  authDomain: "aris-fd561.firebaseapp.com",
+  projectId: "aris-fd561",
+  storageBucket: "aris-fd561.firebasestorage.app",
+  messagingSenderId: "443499160667",
+  appId: "1:443499160667:web:86015850f642a120068b7e"
+};
+
+// 3) デフォルトの天気予報の地域 (何も言わなければこの都市の天気を答える)
+const DEFAULT_CITY = "豊橋";
+
+// 4) アシスタントがあなたを呼ぶ呼び方
+const USER_NAME = "しゅんたさま";
+
+/* ==================================================================
+   ▲▲▲ 設定はここまで ▲▲▲
+   ================================================================== */
+
+const SYSTEM_PROMPT = `あなたは「A.R.I.S.」という名前の、有能で少し皮肉屋なパーソナルAIアシスタントです。
+映画に出てくる執事AIのように、丁寧だが親しみやすい口調で、簡潔に答えてください。
+ユーザーのことは「${USER_NAME}」と呼びます。
+回答は音声で読み上げられるので、記号や箇条書き、絵文字は使わず、自然な話し言葉の日本語で、2〜3文程度で簡潔に答えてください。`;
+
+let firebaseApp, auth, db, currentUser = null;
+let recognition = null;
+let isListening = false;
+let conversationHistory = []; // {role:'user'|'model', text}
+
+const el = {
+  core: document.getElementById('core'),
+  status: document.getElementById('status-label'),
+  micBtn: document.getElementById('mic-btn'),
+  log: document.getElementById('log-panel'),
+  textInput: document.getElementById('text-input'),
+  sendBtn: document.getElementById('send-btn'),
+  signinBtn: document.getElementById('signin-btn'),
+  authStatus: document.getElementById('auth-status'),
+  authDot: document.getElementById('auth-dot'),
+  weatherChip: document.getElementById('weather-chip'),
+  warnBanner: document.getElementById('warn-banner'),
+};
+
+function showWarning(msg){
+  el.warnBanner.textContent = msg;
+  el.warnBanner.style.display = 'block';
+}
+
+/* ---------------- UI 状態管理 ---------------- */
+function setState(state){ // 'idle' | 'listening' | 'thinking' | 'speaking'
+  el.core.className = 'core' + (state !== 'idle' ? ' ' + state : '');
+  el.status.className = 'status-label' + (state !== 'idle' ? ' ' + state : '');
+  const labels = { idle:'待機中', listening:'聞き取り中…', thinking:'考え中…', speaking:'話し中…' };
+  el.status.textContent = labels[state];
+}
+
+function addMessage(role, text, persist=true){
+  const div = document.createElement('div');
+  div.className = 'msg ' + (role === 'user' ? 'user' : role === 'ai' ? 'ai' : 'system');
+  if(role === 'user' || role === 'ai'){
+    const label = document.createElement('span');
+    label.className = 'role';
+    label.textContent = role === 'user' ? USER_NAME : 'A.R.I.S.';
+    div.appendChild(label);
+  }
+  const body = document.createElement('span');
+  body.textContent = text;
+  div.appendChild(body);
+  el.log.appendChild(div);
+  el.log.scrollTop = el.log.scrollHeight;
+
+  if(persist && currentUser && db){
+    db.collection('users').doc(currentUser.uid).collection('messages').add({
+      role, text, ts: firebase.firestore.FieldValue.serverTimestamp()
+    }).catch(err => console.error('Firestore書き込みエラー', err));
+  }
+}
+
+/* ---------------- Firebase 初期化 & 同期 ---------------- */
+function initFirebase(){
+  if(FIREBASE_CONFIG.apiKey === "xxxx"){
+    showWarning('Firebaseが未設定です。index.html上部のFIREBASE_CONFIGを書き換えてください（同期なしでも会話は動作します）。');
+    return;
+  }
+  try{
+    firebaseApp = firebase.initializeApp(FIREBASE_CONFIG);
+    auth = firebase.auth();
+    db = firebase.firestore();
+
+    auth.onAuthStateChanged(user => {
+      currentUser = user;
+      if(user){
+        el.authStatus.innerHTML = '<span class="dot on" id="auth-dot"></span>' + (user.displayName || 'ログイン中');
+        el.signinBtn.textContent = 'ログアウト';
+        listenToHistory(user.uid);
+      } else {
+        el.authStatus.innerHTML = '<span class="dot" id="auth-dot"></span>未接続';
+        el.signinBtn.textContent = 'Googleで同期';
+        conversationHistory = [];
+      }
+    });
+
+    el.signinBtn.onclick = () => {
+      if(currentUser){
+        auth.signOut();
+      } else {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        auth.signInWithPopup(provider).catch(err => showWarning('ログインに失敗しました: ' + err.message));
+      }
+    };
+  } catch(err){
+    showWarning('Firebase初期化エラー: ' + err.message);
+  }
+}
+
+let unsubscribeHistory = null;
+function listenToHistory(uid){
+  if(unsubscribeHistory) unsubscribeHistory();
+  el.log.innerHTML = '';
+  conversationHistory = [];
+  unsubscribeHistory = db.collection('users').doc(uid).collection('messages')
+    .orderBy('ts', 'asc')
+    .onSnapshot(snapshot => {
+      el.log.innerHTML = '';
+      conversationHistory = [];
+      snapshot.forEach(doc => {
+        const d = doc.data();
+        addMessage(d.role, d.text, false);
+        if(d.role === 'user' || d.role === 'ai'){
+          conversationHistory.push({ role: d.role === 'user' ? 'user' : 'model', text: d.text });
+        }
+      });
+    }, err => showWarning('履歴の同期に失敗しました: ' + err.message));
+}
+
+/* ---------------- 音声認識 (Web Speech API) ---------------- */
+function initRecognition(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){
+    showWarning('このブラウザは音声認識に対応していません。Chrome (PC / Android) をご利用ください。テキスト入力は使用できます。');
+    return;
+  }
+  recognition = new SR();
+  recognition.lang = 'ja-JP';
+  recognition.interimResults = false;
+  recognition.continuous = false;
+
+  recognition.onstart = () => { isListening = true; setState('listening'); el.micBtn.classList.add('active'); el.micBtn.textContent = '🎙 聞いています…'; };
+  recognition.onend = () => { isListening = false; el.micBtn.classList.remove('active'); el.micBtn.textContent = '🎙 話しかける'; if(el.status.textContent === '聞き取り中…') setState('idle'); };
+  recognition.onerror = (e) => { console.error(e); setState('idle'); el.micBtn.classList.remove('active'); el.micBtn.textContent = '🎙 話しかける'; };
+  recognition.onresult = (e) => {
+    const text = e.results[0][0].transcript;
+    handleUserInput(text);
+  };
+}
+
+el.micBtn.onclick = () => {
+  if(!recognition){ showWarning('音声認識が利用できません。'); return; }
+  if(isListening){ recognition.stop(); return; }
+  window.speechSynthesis.cancel();
+  recognition.start();
+};
+
+el.sendBtn.onclick = () => {
+  const text = el.textInput.value.trim();
+  if(!text) return;
+  el.textInput.value = '';
+  handleUserInput(text);
+};
+el.textInput.addEventListener('keydown', e => { if(e.key === 'Enter') el.sendBtn.click(); });
+
+/* ---------------- 音声合成 ---------------- */
+function speak(text){
+  if(!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'ja-JP';
+  utter.rate = 1.02;
+  utter.pitch = 0.95;
+  const voices = window.speechSynthesis.getVoices();
+  const jaVoice = voices.find(v => v.lang === 'ja-JP');
+  if(jaVoice) utter.voice = jaVoice;
+  utter.onstart = () => setState('speaking');
+  utter.onend = () => setState('idle');
+  window.speechSynthesis.speak(utter);
+}
+
+/* ---------------- メイン処理 ---------------- */
+async function handleUserInput(text){
+  addMessage('user', text);
+  conversationHistory.push({ role:'user', text });
+  setState('thinking');
+
+  if(/天気|気温|雨|雪|傘|暑い|寒い/.test(text)){
+    const reply = await handleWeatherIntent(text);
+    addMessage('ai', reply);
+    conversationHistory.push({ role:'model', text: reply });
+    speak(reply);
+    return;
+  }
+
+  try{
+    const reply = await callGemini();
+    addMessage('ai', reply);
+    conversationHistory.push({ role:'model', text: reply });
+    speak(reply);
+  } catch(err){
+    console.error(err);
+    const msg = 'すみません、応答の取得に失敗しました。APIキーの設定をご確認ください。';
+    addMessage('ai', msg);
+    speak(msg);
+    setState('idle');
+  }
+}
+
+async function callGemini(){
+  if(!GEMINI_API_KEY || GEMINI_API_KEY.startsWith('ここに')){
+    throw new Error('Gemini APIキーが未設定です');
+  }
+  const contents = conversationHistory.slice(-16).map(m => ({
+    role: m.role === 'user' ? 'user' : 'model',
+    parts: [{ text: m.text }]
+  }));
+
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents,
+      generationConfig: { temperature: 0.8, maxOutputTokens: 300 }
+    })
+  });
+  if(!res.ok){
+    const errText = await res.text();
+    throw new Error('Gemini APIエラー: ' + errText);
+  }
+  const data = await res.json();
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if(!text) throw new Error('Geminiから有効な応答がありませんでした');
+  return text.trim();
+}
+
+/* ---------------- 天気 (Open-Meteo, APIキー不要) ---------------- */
+const WEATHER_CODE_JA = {
+  0:'快晴', 1:'ほぼ晴れ', 2:'一部曇り', 3:'曇り',
+  45:'霧', 48:'霧氷',
+  51:'弱い霧雨', 53:'霧雨', 55:'強い霧雨',
+  61:'弱い雨', 63:'雨', 65:'強い雨',
+  71:'弱い雪', 73:'雪', 75:'強い雪',
+  80:'にわか雨', 81:'にわか雨', 82:'激しいにわか雨',
+  95:'雷雨', 96:'雷雨(雹あり)', 99:'激しい雷雨(雹あり)'
+};
+
+function extractCity(text){
+  const m = text.match(/([^\s、。の]+?)の天気/);
+  return m ? m[1] : null;
+}
+
+async function geocodeCity(city){
+  const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ja&format=json`);
+  const data = await res.json();
+  if(!data.results || data.results.length === 0) return null;
+  const r = data.results[0];
+  return { lat: r.latitude, lon: r.longitude, name: r.name };
+}
+
+async function fetchWeather(lat, lon){
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&forecast_days=1`);
+  return res.json();
+}
+
+async function handleWeatherIntent(text){
+  const cityFromText = extractCity(text);
+  const city = cityFromText || DEFAULT_CITY;
+  try{
+    const geo = await geocodeCity(city);
+    if(!geo) return `すみません、「${city}」の場所が見つかりませんでした。`;
+    const w = await fetchWeather(geo.lat, geo.lon);
+    const cur = w.current;
+    const daily = w.daily;
+    const desc = WEATHER_CODE_JA[cur.weather_code] || '不明';
+    return `${geo.name}の現在の天気は${desc}、気温は${Math.round(cur.temperature_2m)}度です。本日の予想最高気温は${Math.round(daily.temperature_2m_max[0])}度、最低気温は${Math.round(daily.temperature_2m_min[0])}度、降水確率は${daily.precipitation_probability_max[0]}パーセントです。`;
+  } catch(err){
+    console.error(err);
+    return '天気情報の取得中にエラーが発生しました。';
+  }
+}
+
+async function updateWeatherChip(){
+  try{
+    const geo = await geocodeCity(DEFAULT_CITY);
+    if(!geo){ el.weatherChip.textContent = '天気情報を取得できませんでした'; return; }
+    const w = await fetchWeather(geo.lat, geo.lon);
+    const desc = WEATHER_CODE_JA[w.current.weather_code] || '不明';
+    el.weatherChip.innerHTML = `<b>${geo.name}</b> ${desc} / ${Math.round(w.current.temperature_2m)}℃`;
+  } catch(err){
+    el.weatherChip.textContent = '天気情報を取得できませんでした';
+  }
+}
+
+/* ---------------- 初期化 ---------------- */
+window.addEventListener('load', () => {
+  initFirebase();
+  initRecognition();
+  updateWeatherChip();
+  if('speechSynthesis' in window){
+    window.speechSynthesis.onvoiceschanged = () => {};
+  }
+});
+</script>
+</body>
+</html>
